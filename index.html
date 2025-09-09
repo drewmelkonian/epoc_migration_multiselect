@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV ID Mapper</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.17.0/dist/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-center p-4">
+    <div class="bg-slate-800 rounded-2xl shadow-2xl p-8 max-w-4xl w-full mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-extrabold text-white mb-2">CSV ID Mapper</h1>
+            <p class="text-slate-400 text-sm sm:text-base">Upload your data and mapping files to get the corresponding IDs.</p>
+        </header>
+
+        <main>
+            <!-- File upload inputs section -->
+            <div class="flex flex-col sm:flex-row gap-6 mb-8">
+                <!-- Data file input -->
+                <div class="flex-1">
+                    <label for="dataFile" class="block text-sm font-medium text-slate-300 mb-2">
+                        Data CSV (e.g., ['CMI', 'Custom Data Sharing'])
+                    </label>
+                    <input type="file" id="dataFile" accept=".csv" class="w-full text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 cursor-pointer rounded-xl">
+                </div>
+
+                <!-- Mapping file input -->
+                <div class="flex-1">
+                    <label for="mappingFile" class="block text-sm font-medium text-slate-300 mb-2">
+                        Mapping CSV (e.g., 1,CMI)
+                    </label>
+                    <input type="file" id="mappingFile" accept=".csv" class="w-full text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 cursor-pointer rounded-xl">
+                </div>
+            </div>
+
+            <!-- Action buttons and status messages -->
+            <div class="flex justify-center gap-4 mb-8">
+                <button id="processBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-all duration-300 transform hover:scale-105">
+                    Process Files
+                </button>
+            </div>
+
+            <!-- Result and download section -->
+            <div id="resultSection" class="hidden">
+                <div id="statusMessage" class="text-center text-red-400 mb-4 font-medium"></div>
+                <div class="bg-slate-900 rounded-xl p-6 mb-6 overflow-x-auto">
+                    <h2 class="text-lg font-semibold text-slate-200 mb-4">Processed Data</h2>
+                    <table class="w-full text-left text-sm table-auto border-collapse">
+                        <thead>
+                            <tr class="text-slate-400 uppercase tracking-wider">
+                                <th class="py-2 px-4 border-b border-slate-700">Original Values</th>
+                                <th class="py-2 px-4 border-b border-slate-700">Mapped IDs</th>
+                            </tr>
+                        </thead>
+                        <tbody id="resultsTableBody">
+                            <!-- Results will be injected here by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <div class="flex justify-center">
+                    <button id="downloadBtn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-all duration-300 transform hover:scale-105">
+                        Download as Excel
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const dataFileEl = document.getElementById('dataFile');
+            const mappingFileEl = document.getElementById('mappingFile');
+            const processBtn = document.getElementById('processBtn');
+            const downloadBtn = document.getElementById('downloadBtn');
+            const resultSection = document.getElementById('resultSection');
+            const resultsTableBody = document.getElementById('resultsTableBody');
+            const statusMessageEl = document.getElementById('statusMessage');
+
+            let processedData = [];
+
+            // Function to handle the full processing logic
+            async function processFiles() {
+                // Reset UI state
+                statusMessageEl.textContent = '';
+                resultsTableBody.innerHTML = '';
+                resultSection.classList.add('hidden');
+                processedData = [];
+
+                const dataFile = dataFileEl.files[0];
+                const mappingFile = mappingFileEl.files[0];
+
+                // Validate that both files have been selected
+                if (!dataFile || !mappingFile) {
+                    statusMessageEl.textContent = 'Please select both a data file and a mapping file.';
+                    resultSection.classList.remove('hidden');
+                    return;
+                }
+
+                try {
+                    // Read and parse the mapping file first
+                    const mappingText = await readFile(mappingFile);
+                    const nameToIdMap = parseMappingCSV(mappingText);
+
+                    // Read and parse the data file
+                    const dataText = await readFile(dataFile);
+                    processedData = processDataCSV(dataText, nameToIdMap);
+                    
+                    // Display the results in the table
+                    displayResults(processedData);
+
+                    resultSection.classList.remove('hidden');
+                } catch (error) {
+                    console.error('An error occurred:', error);
+                    statusMessageEl.textContent = `Error processing files: ${error.message}`;
+                    resultSection.classList.remove('hidden');
+                }
+            }
+
+            // Reads a file and returns its content as a string
+            function readFile(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => reject(new Error('Failed to read file.'));
+                    reader.readAsText(file);
+                });
+            }
+
+            // Parses the mapping CSV and returns a name-to-ID map
+            function parseMappingCSV(csvText) {
+                const map = {};
+                const rows = csvText.trim().split('\n');
+                rows.forEach(row => {
+                    const parts = row.split(',').map(p => p.trim());
+                    if (parts.length >= 2) {
+                        const id = parts[0];
+                        const name = parts[1];
+                        map[name] = id;
+                    }
+                });
+                return map;
+            }
+
+            // Processes the data CSV and returns an array of objects for Excel export
+            function processDataCSV(csvText, nameToIdMap) {
+                const results = [];
+                const rows = csvText.trim().split('\n');
+                rows.forEach(row => {
+                    const values = [];
+                    // Using a more robust regex to handle multiple values in a single row
+                    const matches = row.match(/'([^']+)'/g);
+                    if (matches) {
+                        matches.forEach(match => {
+                            values.push(match.replace(/'/g, ''));
+                        });
+                    }
+
+                    if (values.length > 0) {
+                        const mappedIds = values.map(val => nameToIdMap[val] || 'N/A');
+                        results.push({
+                            'Original Values': values.join(', '),
+                            'Mapped IDs': mappedIds.join(',')
+                        });
+                    }
+                });
+                return results;
+            }
+
+            // Displays the processed data in the results table
+            function displayResults(data) {
+                data.forEach(item => {
+                    const row = document.createElement('tr');
+                    row.classList.add('border-b', 'border-slate-800', 'hover:bg-slate-700', 'transition-colors');
+                    row.innerHTML = `
+                        <td class="py-2 px-4 text-slate-300 text-sm">${item['Original Values']}</td>
+                        <td class="py-2 px-4 text-slate-300 text-sm">${item['Mapped IDs']}</td>
+                    `;
+                    resultsTableBody.appendChild(row);
+                });
+            }
+
+            // Handles the download of the processed data as an Excel file
+            function downloadExcel() {
+                if (processedData.length === 0) {
+                    statusMessageEl.textContent = 'No data to download. Please process files first.';
+                    return;
+                }
+
+                // Create a new workbook and add a worksheet from the JSON data
+                const workbook = XLSX.utils.book_new();
+                const worksheet = XLSX.utils.json_to_sheet(processedData);
+                XLSX.utils.book_append_sheet(workbook, worksheet, 'Mapped_Data');
+
+                // Write and download the Excel file
+                XLSX.writeFile(workbook, 'mapped_data.xlsx');
+            }
+
+            // Attach event listeners to buttons
+            processBtn.addEventListener('click', processFiles);
+            downloadBtn.addEventListener('click', downloadExcel);
+        });
+    </script>
+</body>
+</html>

@@ -137,9 +137,15 @@
             // Parses the mapping CSV and returns a name-to-ID map
             function parseMappingCSV(csvText) {
                 const map = {};
-                const rows = csvText.trim().split('\n');
+                const rows = csvText.trim().split('\n').filter(row => row.trim() !== '');
+                // Skip the header row if it exists
+                if (rows.length > 0 && rows[0].toLowerCase().includes('id') && rows[0].toLowerCase().includes('name')) {
+                    rows.shift();
+                }
+                
                 rows.forEach(row => {
-                    const parts = row.split(',').map(p => p.trim());
+                    // A simple regex to handle comma-separated values, including those in double quotes
+                    const parts = row.match(/(?:\"[^\"]*\"|[^,])+/g).map(p => p.trim().replace(/^"|"$/g, ''));
                     if (parts.length >= 2) {
                         const id = parts[0];
                         const name = parts[1];
@@ -152,13 +158,14 @@
             // Processes the data CSV and returns an array of objects for Excel export
             function processDataCSV(csvText, nameToIdMap) {
                 const results = [];
-                const rows = csvText.trim().split('\n');
+                const rows = csvText.trim().split('\n').filter(row => row.trim() !== '');
                 rows.forEach(row => {
                     const values = [];
-                    // Using a more robust regex to handle multiple values in a single row
+                    // Using a regex to handle values within single quotes, e.g., ['Value']
                     const matches = row.match(/'([^']+)'/g);
                     if (matches) {
                         matches.forEach(match => {
+                            // Strip the single quotes from the matched string
                             values.push(match.replace(/'/g, ''));
                         });
                     }

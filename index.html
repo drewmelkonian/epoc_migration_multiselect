@@ -26,7 +26,7 @@
                 <!-- Data file input -->
                 <div class="flex-1">
                     <label for="dataFile" class="block text-sm font-medium text-slate-300 mb-2">
-                        Data CSV (External ID and Values)
+                        Data CSV (e.g., ['CMI', 'Custom Data Sharing'])
                     </label>
                     <input type="file" id="dataFile" accept=".csv" class="w-full text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 cursor-pointer rounded-xl">
                 </div>
@@ -34,7 +34,7 @@
                 <!-- Mapping file input -->
                 <div class="flex-1">
                     <label for="mappingFile" class="block text-sm font-medium text-slate-300 mb-2">
-                        Mapping CSV (ID and Name)
+                        Mapping CSV (e.g., 1,CMI)
                     </label>
                     <input type="file" id="mappingFile" accept=".csv" class="w-full text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 cursor-pointer rounded-xl">
                 </div>
@@ -145,7 +145,7 @@
                 }
                 
                 rows.forEach(row => {
-                    // A simple regex to handle comma-separated values, including those in double quotes
+                    // Use a regex to correctly split on commas outside of double quotes
                     const parts = row.match(/(?:\"[^\"]*\"|[^,])+/g).map(p => p.trim().replace(/^"|"$/g, ''));
                     if (parts.length >= 2) {
                         const id = parts[0];
@@ -162,41 +162,41 @@
                 const rows = csvText.trim().split('\n').filter(row => row.trim() !== '');
                 if (rows.length === 0) return results;
 
-                // Assume the first row is the header and the first column is 'external-id'
-                const headers = rows[0].split(',').map(h => h.trim());
-                const externalIdHeader = headers[0];
-                const valuesHeader = headers[1];
+                // Dynamically find header indices
+                const headers = rows[0].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(h => h.trim().replace(/"/g, ''));
+                const externalIdIndex = headers.findIndex(h => h.toLowerCase() === 'external-id');
+                const valuesIndex = headers.findIndex(h => h.toLowerCase() !== 'external-id');
 
+                if (externalIdIndex === -1 || valuesIndex === -1) {
+                    throw new Error('Could not find "external-id" and a second column header in the data file.');
+                }
+                
                 for (let i = 1; i < rows.length; i++) {
                     const row = rows[i];
-                    const parts = row.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(p => p.trim());
+                    const parts = row.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(p => p.trim().replace(/"/g, ''));
                     
-                    const externalId = parts[0] || '';
-                    const rawValues = parts[1] || '';
+                    const externalId = parts[externalIdIndex] || '';
+                    const rawValuesString = parts[valuesIndex] || '';
 
-                    // Extract values from the second column, handling quotes and brackets
                     const values = [];
-                    const matches = rawValues.match(/'([^']+)'|"(.*?)"/g);
-                    if (matches) {
+                    if (rawValuesString) {
+                        // Use a regex to get all values within a list, handling quotes and commas within the values.
+                        const matches = rawValuesString.match(/('.*?'|[^,\[\]\s"]+)/g) || [];
                         matches.forEach(match => {
-                            const cleanMatch = match.replace(/['"]/g, '');
-                            values.push(cleanMatch);
+                            let cleanedVal = match.trim().replace(/^'|'$/g, '');
+                            if (cleanedVal.length > 0) {
+                                values.push(cleanedVal);
+                            }
                         });
-                    } else if (rawValues.replace(/[\[\]']/g, '').trim() !== '') {
-                         // Case for a single value like `['None']` without explicit quotes in the regex match
-                        values.push(rawValues.replace(/[\[\]']/g, ''));
                     }
                     
                     // Map values to IDs
-                    const mappedIds = values.map(val => {
-                        const trimmedVal = val.trim();
-                        return nameToIdMap[trimmedVal] || 'N/A';
-                    });
+                    const mappedIds = values.map(val => nameToIdMap[val] || 'N/A');
 
                     results.push({
-                        'External ID': externalId,
-                        'Original Values': values.join(', ') || 'N/A',
-                        'Mapped IDs': mappedIds.join(',') || 'N/A'
+                        'External ID': externalId || '',
+                        'Original Values': rawValuesString || '',
+                        'Mapped IDs': mappedIds.join(',') || ''
                     });
                 }
                 return results;
@@ -204,6 +204,7 @@
 
             // Displays the processed data in the results table
             function displayResults(data) {
+                resultsTableBody.innerHTML = ''; // Clear previous results
                 data.forEach(item => {
                     const row = document.createElement('tr');
                     row.classList.add('border-b', 'border-slate-800', 'hover:bg-slate-700', 'transition-colors');
